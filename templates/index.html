@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Duygu Bukalemunu &amp; DeepFace Stüdyosu</title>
+  <style>
+    :root {
+      --bg-1: #0f172a;
+      --bg-2: #1e293b;
+      --accent: #38bdf8;
+      --accent-2: #818cf8;
+      --card: rgba(15, 23, 42, 0.72);
+      --border: rgba(255, 255, 255, 0.14);
+      --text: #f8fafc;
+      --muted: #cbd5e1;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      color: var(--text);
+      background: radial-gradient(circle at top left, var(--accent-2), transparent 45%),
+                  radial-gradient(circle at bottom right, var(--accent), transparent 45%),
+                  linear-gradient(135deg, var(--bg-1), var(--bg-2));
+      transition: background 0.5s ease;
+    }
+
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 24px 18px 48px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.65rem;
+    }
+
+    .subtitle {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .mode-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .tab-btn {
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      padding: 9px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.88rem;
+    }
+
+    .tab-btn.active {
+      background: var(--accent);
+      color: #09111e;
+      border-color: var(--accent);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 20px;
+    }
+
+    @media (max-width: 900px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+      backdrop-filter: blur(12px);
+    }
+
+    .stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      background: #060b14;
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--border);
+    }
+
+    video, #uploaded-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: none;
+    }
+
+    .placeholder {
+      text-align: center;
+      color: var(--muted);
+      padding: 16px;
+      font-size: 0.92rem;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .btn {
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text);
+      padding: 9px 13px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 0.86rem;
+      font-weight: 600;
+    }
+
+    .btn.primary {
+      background: var(--accent);
+      color: #08101c;
+      border-color: var(--accent);
+    }
+
+    .btn.secondary {
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .emotion-badge {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+
+    .emotion-main {
+      font-size: 1.35rem;
+      font-weight: 700;
+    }
+
+    .bars {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      margin-bottom: 16px;
+    }
+
+    .bar-row {
+      display: grid;
+      grid-template-columns: 95px 1fr 44px;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.85rem;
+    }
+
+    .bar-track {
+      height: 9px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.35s ease;
+    }
+
+    .mode-panel {
+      display: none;
+    }
+
+    .mode-panel.active {
+      display: block;
+    }
+
+    textarea, input[type="text"] {
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.25);
+      color: var(--text);
+      padding: 10px 12px;
+      font-family: inherit;
+      font-size: 0.9rem;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 8px 0 12px;
+    }
+
+    .chip {
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--muted);
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+
+    .result-box {
+      display: none;
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .result-box.show {
+      display: block;
+    }
+
+    .result-box.detected {
+      border-color: #f87171;
+      background: rgba(239, 68, 68, 0.15);
+    }
+
+    .result-box.honest {
+      border-color: #34d399;
+      background: rgba(16, 185, 129, 0.15);
+    }
+
+    .status-line {
+      margin-top: 8px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>🎭 Duygu Bukalemunu &amp; DeepFace Stüdyosu</h1>
+        <p class="subtitle">DeepFace yüz analizi + Keras metin sinir ağı + etkileşimli modlar</p>
+      </div>
+      <div class="mode-tabs">
+        <button type="button" class="tab-btn active" data-mode="chameleon">Canlı Ayna</button>
+        <button type="button" class="tab-btn" data-mode="lie">Yalan Makinesi</button>
+        <button type="button" class="tab-btn" data-mode="game">Oyunculuk Yarışması</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <div class="stage">
+          <video id="video" autoplay playsinline muted></video>
+          <img id="uploaded-img" alt="Yüklenen görsel" />
+          <div id="stage-placeholder" class="placeholder">
+            Kamerayı başlatın, bir görsel yükleyin veya hızlı demo duygusu seçin.
+          </div>
+        </div>
+        <canvas id="canvas" style="display:none;"></canvas>
+
+        <div class="controls">
+          <button type="button" id="start-cam-btn" class="btn primary">Kamerayı Aç</button>
+          <button type="button" id="stop-cam-btn" class="btn secondary">Kamerayı Kapat</button>
+          <button type="button" id="analyze-now-btn" class="btn">Şimdi Analiz Et</button>
+          <label class="btn secondary" style="margin:0;">
+            Görsel Yükle
+            <input type="file" id="file-input" accept="image/*" style="display:none;" />
+          </label>
+          <button type="button" id="sound-toggle-btn" class="btn secondary">Ses: Açık</button>
+        </div>
+
+        <div class="controls" style="margin-top:8px;">
+          <button type="button" class="chip" data-demo="happy">Demo: Mutlu</button>
+          <button type="button" class="chip" data-demo="angry">Demo: Kızgın</button>
+          <button type="button" class="chip" data-demo="sad">Demo: Üzgün</button>
+          <button type="button" class="chip" data-demo="surprised">Demo: Şaşkın</button>
+          <button type="button" class="chip" data-demo="neutral">Demo: Nötr</button>
+        </div>
+
+        <div id="status-line" class="status-line">Hazır.</div>
+      </section>
+
+      <section class="card">
+        <div class="emotion-badge">
+          <div>
+            <div style="font-size:0.78rem; color:var(--muted);">Algılanan Yüz İfadesi</div>
+            <div id="current-emotion-label" class="emotion-main">😐 Nötr</div>
+          </div>
+          <div id="current-confidence" style="font-size:1.1rem; font-weight:700;">%60</div>
+        </div>
+
+        <div id="bars" class="bars"></div>
+
+        <!-- Mod 1: Canlı Ayna -->
+        <div id="panel-chameleon" class="mode-panel active">
+          <p style="margin:0; font-size:0.88rem; color:var(--muted); line-height:1.5;">
+            Yüzünüzdeki ifadeye göre renk paleti ve ses tepkisi değişir. İfadeyi test etmek için kamera, görsel yükleme veya demo butonlarını kullanabilirsiniz.
+          </p>
+        </div>
+
+        <!-- Mod 2: Yalan Makinesi -->
+        <div id="panel-lie" class="mode-panel">
+          <label for="lie-input" style="display:block; font-size:0.86rem; font-weight:600; margin-bottom:6px;">
+            Bir cümle yazın (Keras Metin Sinir Ağı analiz eder):
+          </label>
+          <input type="text" id="lie-input" placeholder="Örn: Bugün harika ve enerjik hissediyorum" />
+          <div class="chips">
+            <button type="button" class="chip" data-sample="Bugün harika ve enerjik hissediyorum">Mutlu cümle</button>
+            <button type="button" class="chip" data-sample="Bu duruma aşırı sinir oldum, çok saçma">Kızgın cümle</button>
+            <button type="button" class="chip" data-sample="Bugün çok üzgünüm, moralim bozuk">Üzgün cümle</button>
+            <button type="button" class="chip" data-sample="Oha bunu hiç beklemiyordum, inanılmaz">Şaşkın cümle</button>
+          </div>
+          <button type="button" id="check-lie-btn" class="btn primary" style="width:100%;">Tutarlılığı Kontrol Et</button>
+
+          <div id="lie-result" class="result-box">
+            <div id="lie-verdict" style="font-weight:700; margin-bottom:4px;"></div>
+            <div id="lie-detail" style="font-size:0.84rem; line-height:1.45;"></div>
+          </div>
+
+          <div id="lie-history-wrap" style="margin-top:14px; display:none;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <span style="font-size:0.84rem; font-weight:700;">🗂️ Kaydedilen Analiz Kartları</span>
+              <button type="button" id="clear-lie-history-btn" class="btn secondary" style="padding:5px 10px; font-size:0.76rem;">Temizle</button>
+            </div>
+            <div id="lie-history-list" style="display:flex; flex-direction:column; gap:8px; max-height:220px; overflow-y:auto;"></div>
+          </div>
+        </div>
+
+        <!-- Mod 3: Oyunculuk Yarışması -->
+        <div id="panel-game" class="mode-panel">
+          <p style="margin:0 0 10px; font-size:0.86rem; color:var(--muted);">
+            3 turluk duygu maratonunda hedef ifadeyi yakalayın ve puan toplayın.
+          </p>
+          <div style="display:flex; gap:8px; margin-bottom:10px;">
+            <button type="button" id="start-game-btn" class="btn primary">Maratonu Başlat</button>
+            <button type="button" id="capture-target-btn" class="btn" disabled>Hedefi Yakala</button>
+          </div>
+          <div id="game-info" style="font-size:0.88rem; line-height:1.5;">
+            Hedef: <strong>—</strong> • Tur: <strong>0/3</strong> • Puan: <strong>0</strong>
+          </div>
+        </div>
+
+        <!-- Anlamlı Kapanış Kartı -->
+        <div id="closing-reflection-card" style="display:none; margin-top:14px; padding:12px 14px; border-radius:12px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.14); font-size:0.83rem; line-height:1.5;">
+          <div style="font-weight:700; margin-bottom:4px;">🌿 Kısa Bir Hatırlatma</div>
+          <p style="margin:0; opacity:0.92;">
+            Duygular tek başına bir hastalığın tek nedeni değildir; ancak uzun süren stres, yüksek gerginlik ve bozulan uyku düzeni stres hormonlarını ve beden-bağışıklık dengesini zamanla zorlayabilir.
+          </p>
+        </div>
+
+        <!-- Model Metrikleri Kutusu -->
+        <div id="model-metrics-box" style="margin-top:16px; padding-top:14px; border-top:1px solid rgba(255,255,255,0.12);"></div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const EMOTIONS = {
+      happy: { label: "😊 Mutlu", bg1: "#1e1b4b", bg2: "#312e81", accent: "#facc15", accent2: "#fb923c", freq: 523.25 },
+      angry: { label: "😠 Kızgın", bg1: "#2a0a0a", bg2: "#450a0a", accent: "#f87171", accent2: "#fb923c", freq: 196.0 },
+      sad: { label: "😢 Üzgün", bg1: "#0c192c", bg2: "#172554", accent: "#60a5fa", accent2: "#38bdf8", freq: 293.66 },
+      surprised: { label: "😲 Şaşkın", bg1: "#2e1065", bg2: "#4c1d95", accent: "#e879f9", accent2: "#38bdf8", freq: 659.25 },
+      neutral: { label: "😐 Nötr", bg1: "#0f172a", bg2: "#1e293b", accent: "#38bdf8", accent2: "#818cf8", freq: 440.0 }
+    };
+
+    const DEMO_SCORES = {
+      happy: { happy: 84, angry: 2, sad: 3, surprised: 6, neutral: 5 },
+      angry: { happy: 2, angry: 82, sad: 6, surprised: 4, neutral: 6 },
+      sad: { happy: 3, angry: 4, sad: 80, surprised: 3, neutral: 10 },
+      surprised: { happy: 8, angry: 3, sad: 2, surprised: 81, neutral: 6 },
+      neutral: { happy: 6, angry: 4, sad: 6, surprised: 4, neutral: 80 }
+    };
+
+    const state = {
+      emotion: "neutral",
+      confidence: 60,
+      scores: { happy: 10, angry: 10, sad: 10, surprised: 10, neutral: 60 },
+      soundEnabled: true,
+      stream: null,
+      gameActive: false,
+      round: 0,
+      maxRounds: 3,
+      score: 0,
+      target: "happy"
+    };
+
+    const lieHistory = [];
+    const videoEl = document.getElementById("video");
+    const uploadedImgEl = document.getElementById("uploaded-img");
+    const placeholderEl = document.getElementById("stage-placeholder");
+    const canvasEl = document.getElementById("canvas");
+    const statusEl = document.getElementById("status-line");
+
+    function setStatus(msg) {
+      statusEl.textContent = msg;
+    }
+
+    function playTone(freq) {
+      if (!state.soundEnabled) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.06, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.26);
+      } catch (_) {}
+    }
+
+    function renderBars(scores) {
+      const container = document.getElementById("bars");
+      container.innerHTML = Object.keys(EMOTIONS).map((key) => {
+        const val = scores[key] || 0;
+        return `
+          <div class="bar-row">
+            <span>${EMOTIONS[key].label}</span>
+            <div class="bar-track"><div class="bar-fill" style="width:${val}%;"></div></div>
+            <span style="text-align:right; font-weight:600;">%${val}</span>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function applyEmotion(emotionKey, confidence, scores, playSound = true) {
+      const key = EMOTIONS[emotionKey] ? emotionKey : "neutral";
+      const cfg = EMOTIONS[key];
+      state.emotion = key;
+      state.confidence = confidence;
+      state.scores = scores;
+
+      document.documentElement.style.setProperty("--bg-1", cfg.bg1);
+      document.documentElement.style.setProperty("--bg-2", cfg.bg2);
+      document.documentElement.style.setProperty("--accent", cfg.accent);
+      document.documentElement.style.setProperty("--accent-2", cfg.accent2);
+
+      document.getElementById("current-emotion-label").textContent = cfg.label;
+      document.getElementById("current-confidence").textContent = `%${confidence}`;
+      renderBars(scores);
+
+      if (playSound) playTone(cfg.freq);
+    }
+
+    applyEmotion("neutral", 60, state.scores, false);
+
+    // Sekmeler
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const mode = btn.dataset.mode;
+        document.querySelectorAll(".mode-panel").forEach((p) => p.classList.remove("active"));
+        document.getElementById(`panel-${mode}`).classList.add("active");
+      });
+    });
+
+    // Ses aç/kapat
+    document.getElementById("sound-toggle-btn").addEventListener("click", (e) => {
+      state.soundEnabled = !state.soundEnabled;
+      e.target.textContent = state.soundEnabled ? "Ses: Açık" : "Ses: Kapalı";
+    });
+
+    // Kamera işlemleri
+    document.getElementById("start-cam-btn").addEventListener("click", async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        state.stream = stream;
+        videoEl.srcObject = stream;
+        videoEl.style.display = "block";
+        uploadedImgEl.style.display = "none";
+        placeholderEl.style.display = "none";
+        setStatus("Kamera aktif. 'Şimdi Analiz Et' butonuna basabilirsiniz.");
+      } catch (err) {
+        setStatus("Kamera açılamadı: " + err.message);
+      }
+    });
+
+    document.getElementById("stop-cam-btn").addEventListener("click", () => {
+      if (state.stream) {
+        state.stream.getTracks().forEach((t) => t.stop());
+        state.stream = null;
+      }
+      videoEl.style.display = "none";
+      if (uploadedImgEl.style.display !== "block") {
+        placeholderEl.style.display = "block";
+      }
+      setStatus("Kamera kapatıldı.");
+    });
+
+    document.getElementById("file-input").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        uploadedImgEl.src = reader.result;
+        uploadedImgEl.style.display = "block";
+        videoEl.style.display = "none";
+        placeholderEl.style.display = "none";
+        setStatus("Görsel yüklendi. Analiz ediliyor...");
+        runDeepFaceAnalysis();
+      };
+      reader.readAsDataURL(file);
+    });
+
+    function captureFrameDataUrl() {
+      if (videoEl.style.display === "block" && videoEl.videoWidth > 0) {
+        canvasEl.width = videoEl.videoWidth;
+        canvasEl.height = videoEl.videoHeight;
+        canvasEl.getContext("2d").drawImage(videoEl, 0, 0);
+        return canvasEl.toDataURL("image/jpeg", 0.85);
+      }
+      if (uploadedImgEl.style.display === "block" && uploadedImgEl.naturalWidth > 0) {
+        canvasEl.width = uploadedImgEl.naturalWidth;
+        canvasEl.height = uploadedImgEl.naturalHeight;
+        canvasEl.getContext("2d").drawImage(uploadedImgEl, 0, 0);
+        return canvasEl.toDataURL("image/jpeg", 0.85);
+      }
+      return null;
+    }
+
+    async function runDeepFaceAnalysis(silentStatus = false) {
+      const dataUrl = captureFrameDataUrl();
+      if (!dataUrl) {
+        if (!silentStatus) setStatus("Önce kamera açın, görsel yükleyin veya demo seçin.");
+        return;
+      }
+      if (!silentStatus) setStatus("DeepFace yüz ifadesini analiz ediyor...");
+      try {
+        const res = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ image: dataUrl })
+        });
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.error || "Analiz hatası");
+        applyEmotion(json.emotion, json.confidence, json.scores, true);
+        if (!silentStatus) setStatus(`Analiz tamamlandı: ${EMOTIONS[json.emotion].label} (%${json.confidence})`);
+      } catch (err) {
+        if (!silentStatus) setStatus("DeepFace hatası: " + err.message);
+      }
+    }
+
+    document.getElementById("analyze-now-btn").addEventListener("click", () => runDeepFaceAnalysis(false));
+
+    document.querySelectorAll("[data-demo]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const emo = btn.dataset.demo;
+        const scores = DEMO_SCORES[emo];
+        applyEmotion(emo, scores[emo], scores, true);
+        setStatus(`Demo duygu uygulandı: ${EMOTIONS[emo].label}`);
+      });
+    });
+
+    // Yalan Makinesi + Kart Geçmişi
+    document.querySelectorAll(".chip[data-sample]").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        document.getElementById("lie-input").value = chip.dataset.sample;
+      });
+    });
+
+    function buildShortNote(textEmo, faceEmo, mismatch) {
+      if (mismatch) {
+        return `Söz (${EMOTIONS[textEmo].label}) ile yüz (${EMOTIONS[faceEmo].label}) arasında fark var; anlık gerginlik veya kendini tutma hali olabilir.`;
+      }
+      if (faceEmo === "angry" || faceEmo === "sad") {
+        return `${EMOTIONS[faceEmo].label} tonu baskın; kısa bir mola veya nefes almak iyi gelebilir.`;
+      }
+      if (faceEmo === "happy") {
+        return "İfade ve söz uyumlu; olumlu ve dengeli bir an yakalandı.";
+      }
+      return "Sakin ve dengeli bir görünüm; ifade ile metin birbiriyle tutarlı.";
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderLieCards() {
+      const wrap = document.getElementById("lie-history-wrap");
+      const list = document.getElementById("lie-history-list");
+      const closingCard = document.getElementById("closing-reflection-card");
+      if (!wrap || !list) return;
+
+      if (lieHistory.length === 0) {
+        wrap.style.display = "none";
+        list.innerHTML = "";
+        return;
+      }
+
+      wrap.style.display = "block";
+      if (closingCard) closingCard.style.display = "block";
+
+      list.innerHTML = lieHistory.map((item) => `
+        <div style="padding:10px 12px; border-radius:10px; background:rgba(0,0,0,0.24); border:1px solid rgba(255,255,255,0.1); font-size:0.8rem; line-height:1.4;">
+          <div style="font-weight:600; margin-bottom:4px;">“${escapeHtml(item.sentence)}”</div>
+          <div style="opacity:0.88; margin-bottom:3px;"><strong>Hal:</strong> ${escapeHtml(item.stateSummary)}</div>
+          <div style="opacity:0.78; font-size:0.76rem;">${escapeHtml(item.note)}</div>
+        </div>
+      `).join("");
+    }
+
+    document.getElementById("clear-lie-history-btn")?.addEventListener("click", () => {
+      lieHistory.length = 0;
+      renderLieCards();
+    });
+
+    document.getElementById("check-lie-btn").addEventListener("click", async () => {
+      const sentence = document.getElementById("lie-input").value.trim();
+      if (!sentence) {
+        alert("Lütfen önce bir cümle yazın veya örnek cümlelerden birini seçin.");
+        return;
+      }
+
+      await runDeepFaceAnalysis(true);
+
+      let textEmo = "neutral";
+      let textConf = 70;
+      try {
+        const res = await fetch("/api/analyze-text", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: sentence })
+        });
+        const json = await res.json();
+        if (json.ok) {
+          textEmo = json.emotion;
+          textConf = json.confidence;
+        }
+      } catch (_) {}
+
+      const faceEmo = state.emotion;
+      const mismatch = textEmo !== "neutral" && faceEmo !== textEmo;
+
+      const resultBox = document.getElementById("lie-result");
+      const verdictEl = document.getElementById("lie-verdict");
+      const detailEl = document.getElementById("lie-detail");
+
+      resultBox.classList.add("show");
+      resultBox.classList.remove("detected", "honest");
+
+      if (mismatch) {
+        resultBox.classList.add("detected");
+        verdictEl.textContent = "🚨 TUTARSIZLIK / YALAN SİNYALİ";
+        detailEl.textContent = `Keras Metin Ağı cümleyi %${textConf} "${EMOTIONS[textEmo].label}" okudu; yüz ifadesinde ise %${state.confidence} "${EMOTIONS[faceEmo].label}" görünüyor.`;
+      } else {
+        resultBox.classList.add("honest");
+        verdictEl.textContent = "✅ TUTARLI GÖRÜNÜYOR";
+        detailEl.textContent = `Keras Metin Ağı (${EMOTIONS[textEmo].label}, %${textConf}) ile yüz ifadesi (${EMOTIONS[faceEmo].label}) uyumlu.`;
+      }
+
+      const shortNote = buildShortNote(textEmo, faceEmo, mismatch);
+      const stateSummary = mismatch
+        ? `Tutarsızlık (Metin: ${EMOTIONS[textEmo].label}, Yüz: ${EMOTIONS[faceEmo].label})`
+        : `Tutarlı (${EMOTIONS[faceEmo].label} • %${state.confidence})`;
+
+      lieHistory.unshift({
+        sentence,
+        stateSummary,
+        note: shortNote
+      });
+      renderLieCards();
+    });
+
+    // Oyunculuk Yarışması
+    const gamePool = ["happy", "angry", "sad", "surprised"];
+    const gameInfoEl = document.getElementById("game-info");
+    const captureBtn = document.getElementById("capture-target-btn");
+
+    function updateGameInfo(extra = "") {
+      gameInfoEl.innerHTML = `Hedef: <strong>${EMOTIONS[state.target].label}</strong> • Tur: <strong>${state.round}/${state.maxRounds}</strong> • Puan: <strong>${state.score}</strong>${extra ? `<br><span style="color:var(--accent);">${extra}</span>` : ""}`;
+    }
+
+    document.getElementById("start-game-btn").addEventListener("click", () => {
+      state.gameActive = true;
+      state.round = 1;
+      state.score = 0;
+      state.target = gamePool[Math.floor(Math.random() * gamePool.length)];
+      captureBtn.disabled = false;
+      updateGameInfo("İfadenizi hazırlayın ve 'Hedefi Yakala' butonuna basın.");
+    });
+
+    captureBtn.addEventListener("click", async () => {
+      if (!state.gameActive) return;
+      await runDeepFaceAnalysis(true);
+
+      let msg = "";
+      if (state.emotion === state.target) {
+        state.score += 100;
+        msg = "Harika! Hedef duyguyu yakaladın (+100 puan).";
+      } else {
+        msg = `Yakalanan: ${EMOTIONS[state.emotion].label} — hedefle eşleşmedi.`;
+      }
+
+      if (state.round >= state.maxRounds) {
+        state.gameActive = false;
+        captureBtn.disabled = true;
+        updateGameInfo(`${msg} Maraton bitti! Toplam Puan: ${state.score}`);
+        document.getElementById("closing-reflection-card").style.display = "block";
+      } else {
+        state.round += 1;
+        state.target = gamePool[Math.floor(Math.random() * gamePool.length)];
+        updateGameInfo(msg);
+      }
+    });
+
+    // Model metriklerini yükle
+    async function loadModelMetrics() {
+      const box = document.getElementById("model-metrics-box");
+      if (!box) return;
+      try {
+        const res = await fetch("/api/metrics");
+        const m = await res.json();
+        if (!m.ok) return;
+        box.innerHTML = `
+          <div style="font-size:0.88rem; font-weight:700; margin-bottom:5px;">📊 ${escapeHtml(m.model_name)}</div>
+          <div style="font-size:0.82rem; color:var(--muted); margin-bottom:8px;">
+            Veri: ${m.train_samples} eğitim / ${m.test_samples} test • <strong>Test Doğruluğu: %${m.test_accuracy}</strong> • <strong>Macro F1: %${m.test_macro_f1}</strong>
+          </div>
+          <pre style="margin:0; font-size:0.74rem; background:rgba(0,0,0,0.3); padding:8px; border-radius:10px; overflow-x:auto;">Confusion Matrix:
+${JSON.stringify(m.confusion_matrix)}</pre>
+        `;
+      } catch (_) {}
+    }
+
+    loadModelMetrics();
+  </script>
+</body>
+</html>

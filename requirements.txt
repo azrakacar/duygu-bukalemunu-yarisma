@@ -1,0 +1,9 @@
+flask
+flask-cors
+deepface
+tf-keras
+opencv-python
+pillow
+numpy
+scikit-learn
+gunicorn
