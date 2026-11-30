@@ -1,9 +1,10 @@
 flask
 flask-cors
-deepface
-tf-keras
-opencv-python
+tensorflow==2.17.0
+tf-keras==2.17.0
+deepface==0.0.93
+opencv-python-headless
 pillow
-numpy
+numpy==1.26.4
 scikit-learn
 gunicorn
