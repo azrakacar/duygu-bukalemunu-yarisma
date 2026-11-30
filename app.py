@@ -3,6 +3,7 @@ import io
 import json
 import os
 import re
+import tempfile
 from flask import Flask, jsonify, render_template, request
 from flask_cors import CORS
 import numpy as np
@@ -37,6 +38,30 @@ _VECTORIZER = None
 _METRICS_CACHE = None
 
 
+def _load_vectorizer(vec_path: str) -> TfidfVectorizer:
+    with open(vec_path, "r", encoding="utf-8") as f:
+        vec_data = json.load(f)
+
+    ngram_range = tuple(vec_data.get("ngram_range", [1, 1]))
+    vocab = {k: int(v) for k, v in vec_data["vocabulary_"].items()}
+
+    vec = TfidfVectorizer(
+        ngram_range=ngram_range,
+        lowercase=False,
+        vocabulary=vocab,
+    )
+    sample_docs = list(vocab.keys()) if vocab else [""]
+    vec.fit(sample_docs)
+
+    if "idf_" in vec_data and vec_data["idf_"] is not None:
+        idf_arr = np.asarray(vec_data["idf_"], dtype=np.float64)
+        if len(idf_arr) == len(vec.vocabulary_):
+            vec._tfidf._idf_diag = None
+            vec.idf_ = idf_arr
+
+    return vec
+
+
 def ensure_text_model_loaded():
     global _TEXT_MODEL, _VECTORIZER, _METRICS_CACHE
 
@@ -51,15 +76,7 @@ def ensure_text_model_loaded():
         _TEXT_MODEL = tf.keras.models.load_model(MODEL_PATH)
 
     if _VECTORIZER is None:
-        with open(VEC_PATH, "r", encoding="utf-8") as f:
-            vec_data = json.load(f)
-        vec = TfidfVectorizer(
-            ngram_range=tuple(vec_data["ngram_range"]),
-            lowercase=False,
-        )
-        vec.vocabulary_ = {k: int(v) for k, v in vec_data["vocabulary_"].items()}
-        vec.idf_ = np.asarray(vec_data["idf_"], dtype=np.float64)
-        _VECTORIZER = vec
+        _VECTORIZER = _load_vectorizer(VEC_PATH)
 
     if _METRICS_CACHE is None:
         with open(METRICS_PATH, "r", encoding="utf-8") as f:
@@ -149,7 +166,7 @@ def analyze_text():
 
 @app.route("/api/analyze", methods=["POST"])
 def analyze():
-    temp_path = "temp_frame.jpg"
+    temp_path = None
     try:
         data = request.get_json(silent=True) or {}
         image_data = data.get("image")
@@ -157,6 +174,8 @@ def analyze():
             return jsonify({"ok": False, "error": "Görüntü verisi bulunamadı."}), 400
 
         img = decode_base64_image(image_data)
+        with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp:
+            temp_path = tmp.name
         img.save(temp_path, format="JPEG", quality=85)
 
         results = DeepFace.analyze(
@@ -211,7 +230,7 @@ def analyze():
     except Exception as exc:
         return jsonify({"ok": False, "error": str(exc)}), 500
     finally:
-        if os.path.exists(temp_path):
+        if temp_path and os.path.exists(temp_path):
             try:
                 os.remove(temp_path)
             except OSError:

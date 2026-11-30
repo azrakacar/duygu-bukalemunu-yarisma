@@ -16,7 +16,7 @@
       --muted: #cbd5e1;
     }
 
-    * {
+    *, *::before, *::after {
       box-sizing: border-box;
     }
 
@@ -145,6 +145,11 @@
       font-weight: 600;
     }
 
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
     .btn.primary {
       background: var(--accent);
       color: #08101c;
@@ -208,7 +213,7 @@
       display: block;
     }
 
-    textarea, input[type="text"] {
+    input[type="text"] {
       width: 100%;
       border-radius: 12px;
       border: 1px solid var(--border);
@@ -263,6 +268,15 @@
       margin-top: 8px;
       font-size: 0.82rem;
       color: var(--muted);
+    }
+
+    .timer-pill {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      font-weight: 700;
+      font-size: 0.82rem;
     }
   </style>
 </head>
@@ -327,7 +341,7 @@
         <!-- Mod 1: Canlı Ayna -->
         <div id="panel-chameleon" class="mode-panel active">
           <p style="margin:0; font-size:0.88rem; color:var(--muted); line-height:1.5;">
-            Yüzünüzdeki ifadeye göre renk paleti ve ses tepkisi değişir. İfadeyi test etmek için kamera, görsel yükleme veya demo butonlarını kullanabilirsiniz.
+            Kamera açıldığında duygu durumunuz belirli aralıklarla otomatik takip edilir; renk paleti ve ses tepkisi ifadeye göre değişir. İsterseniz görsel yükleyebilir veya demo butonlarını kullanabilirsiniz.
           </p>
         </div>
 
@@ -361,15 +375,15 @@
 
         <!-- Mod 3: Oyunculuk Yarışması -->
         <div id="panel-game" class="mode-panel">
-          <p style="margin:0 0 10px; font-size:0.86rem; color:var(--muted);">
-            3 turluk duygu maratonunda hedef ifadeyi yakalayın ve puan toplayın.
+          <p style="margin:0 0 10px; font-size:0.86rem; color:var(--muted); line-height:1.45;">
+            3 farklı hedef duygu için her turda <strong>30 saniye</strong> süreniz var. Hedefi yakaladığınızda veya süre dolduğunda otomatik olarak sıradaki duyguya geçilir.
           </p>
           <div style="display:flex; gap:8px; margin-bottom:10px;">
             <button type="button" id="start-game-btn" class="btn primary">Maratonu Başlat</button>
-            <button type="button" id="capture-target-btn" class="btn" disabled>Hedefi Yakala</button>
+            <button type="button" id="stop-game-btn" class="btn secondary" disabled>Bitir</button>
           </div>
-          <div id="game-info" style="font-size:0.88rem; line-height:1.5;">
-            Hedef: <strong>—</strong> • Tur: <strong>0/3</strong> • Puan: <strong>0</strong>
+          <div id="game-info" style="font-size:0.88rem; line-height:1.55;">
+            Hedef: <strong>—</strong> • Duygu: <strong>0/3</strong> • Süre: <span class="timer-pill">30s</span> • Puan: <strong>0</strong>
           </div>
         </div>
 
@@ -404,17 +418,24 @@
       neutral: { happy: 6, angry: 4, sad: 6, surprised: 4, neutral: 80 }
     };
 
+    const GAME_POOL = ["happy", "angry", "sad", "surprised"];
+    const ROUND_SECONDS = 30;
+    const AUTO_SCAN_MS = 3500;
+
     const state = {
       emotion: "neutral",
       confidence: 60,
       scores: { happy: 10, angry: 10, sad: 10, surprised: 10, neutral: 60 },
       soundEnabled: true,
       stream: null,
+      autoScanTimer: null,
+      isAnalyzing: false,
       gameActive: false,
-      round: 0,
-      maxRounds: 3,
-      score: 0,
-      target: "happy"
+      roundIndex: 0,
+      targets: [],
+      timeLeft: ROUND_SECONDS,
+      countdownTimer: null,
+      score: 0
     };
 
     const lieHistory = [];
@@ -477,6 +498,10 @@
       renderBars(scores);
 
       if (playSound) playTone(cfg.freq);
+
+      if (state.gameActive && state.targets[state.roundIndex] === key) {
+        handleTargetMatched();
+      }
     }
 
     applyEmotion("neutral", 60, state.scores, false);
@@ -498,6 +523,23 @@
       e.target.textContent = state.soundEnabled ? "Ses: Açık" : "Ses: Kapalı";
     });
 
+    // Otomatik kamera duygu takibi
+    function startAutoScan() {
+      stopAutoScan();
+      state.autoScanTimer = setInterval(() => {
+        if (videoEl.style.display === "block" && videoEl.videoWidth > 0 && !state.isAnalyzing) {
+          runDeepFaceAnalysis(true);
+        }
+      }, AUTO_SCAN_MS);
+    }
+
+    function stopAutoScan() {
+      if (state.autoScanTimer) {
+        clearInterval(state.autoScanTimer);
+        state.autoScanTimer = null;
+      }
+    }
+
     // Kamera işlemleri
     document.getElementById("start-cam-btn").addEventListener("click", async () => {
       try {
@@ -507,13 +549,16 @@
         videoEl.style.display = "block";
         uploadedImgEl.style.display = "none";
         placeholderEl.style.display = "none";
-        setStatus("Kamera aktif. 'Şimdi Analiz Et' butonuna basabilirsiniz.");
+        setStatus("Kamera aktif; duygu durumu otomatik takip ediliyor.");
+        startAutoScan();
+        videoEl.onloadedmetadata = () => runDeepFaceAnalysis(true);
       } catch (err) {
         setStatus("Kamera açılamadı: " + err.message);
       }
     });
 
     document.getElementById("stop-cam-btn").addEventListener("click", () => {
+      stopAutoScan();
       if (state.stream) {
         state.stream.getTracks().forEach((t) => t.stop());
         state.stream = null;
@@ -522,12 +567,13 @@
       if (uploadedImgEl.style.display !== "block") {
         placeholderEl.style.display = "block";
       }
-      setStatus("Kamera kapatıldı.");
+      setStatus("Kamera ve otomatik takip kapatıldı.");
     });
 
     document.getElementById("file-input").addEventListener("change", (e) => {
       const file = e.target.files[0];
       if (!file) return;
+      stopAutoScan();
       const reader = new FileReader();
       reader.onload = () => {
         uploadedImgEl.src = reader.result;
@@ -535,7 +581,7 @@
         videoEl.style.display = "none";
         placeholderEl.style.display = "none";
         setStatus("Görsel yüklendi. Analiz ediliyor...");
-        runDeepFaceAnalysis();
+        uploadedImgEl.onload = () => runDeepFaceAnalysis(false);
       };
       reader.readAsDataURL(file);
     });
@@ -557,11 +603,14 @@
     }
 
     async function runDeepFaceAnalysis(silentStatus = false) {
+      if (state.isAnalyzing) return;
       const dataUrl = captureFrameDataUrl();
       if (!dataUrl) {
         if (!silentStatus) setStatus("Önce kamera açın, görsel yükleyin veya demo seçin.");
         return;
       }
+
+      state.isAnalyzing = true;
       if (!silentStatus) setStatus("DeepFace yüz ifadesini analiz ediyor...");
       try {
         const res = await fetch("/api/analyze", {
@@ -570,11 +619,15 @@
           body: JSON.stringify({ image: dataUrl })
         });
         const json = await res.json();
-        if (!json.ok) throw new Error(json.error || "Analiz hatası");
-        applyEmotion(json.emotion, json.confidence, json.scores, true);
-        if (!silentStatus) setStatus(`Analiz tamamlandı: ${EMOTIONS[json.emotion].label} (%${json.confidence})`);
+        if (!res.ok || !json.ok) {
+          throw new Error(json.error || `HTTP ${res.status}`);
+        }
+        applyEmotion(json.emotion, json.confidence, json.scores, !silentStatus);
+        setStatus(`Canlı ifade: ${EMOTIONS[json.emotion].label} (%${json.confidence})`);
       } catch (err) {
         if (!silentStatus) setStatus("DeepFace hatası: " + err.message);
+      } finally {
+        state.isAnalyzing = false;
       }
     }
 
@@ -653,10 +706,14 @@
         return;
       }
 
-      await runDeepFaceAnalysis(true);
+      if (videoEl.style.display === "block" || uploadedImgEl.style.display === "block") {
+        await runDeepFaceAnalysis(true);
+      }
 
       let textEmo = "neutral";
       let textConf = 70;
+      let textApiError = "";
+
       try {
         const res = await fetch("/api/analyze-text", {
           method: "POST",
@@ -664,14 +721,20 @@
           body: JSON.stringify({ text: sentence })
         });
         const json = await res.json();
-        if (json.ok) {
-          textEmo = json.emotion;
-          textConf = json.confidence;
+        if (!res.ok || !json.ok) {
+          throw new Error(json.error || `HTTP ${res.status}`);
         }
-      } catch (_) {}
+        textEmo = json.emotion;
+        textConf = json.confidence;
+      } catch (err) {
+        textApiError = err.message;
+        setStatus("Metin analizi hatası: " + err.message);
+      }
 
       const faceEmo = state.emotion;
-      const mismatch = textEmo !== "neutral" && faceEmo !== textEmo;
+      const isDirectConflict = textEmo !== faceEmo && textEmo !== "neutral" && faceEmo !== "neutral";
+      const isNeutralMask = textEmo !== faceEmo && (textEmo === "neutral" || faceEmo === "neutral");
+      const mismatch = isDirectConflict || isNeutralMask;
 
       const resultBox = document.getElementById("lie-result");
       const verdictEl = document.getElementById("lie-verdict");
@@ -680,20 +743,35 @@
       resultBox.classList.add("show");
       resultBox.classList.remove("detected", "honest");
 
-      if (mismatch) {
+      if (textApiError) {
+        resultBox.classList.add("detected");
+        verdictEl.textContent = "⚠️ ANALİZ HATASI";
+        detailEl.textContent = `Metin modeli yanıt vermedi: ${textApiError} (Yüz/Demo duygu: ${EMOTIONS[faceEmo].label}).`;
+      } else if (isDirectConflict) {
         resultBox.classList.add("detected");
         verdictEl.textContent = "🚨 TUTARSIZLIK / YALAN SİNYALİ";
-        detailEl.textContent = `Keras Metin Ağı cümleyi %${textConf} "${EMOTIONS[textEmo].label}" okudu; yüz ifadesinde ise %${state.confidence} "${EMOTIONS[faceEmo].label}" görünüyor.`;
+        detailEl.textContent = `Metin Ağı cümleyi %${textConf} "${EMOTIONS[textEmo].label}" algıladı; yüz/ifade tarafında ise %${state.confidence} "${EMOTIONS[faceEmo].label}" görünüyor.`;
+      } else if (isNeutralMask) {
+        resultBox.classList.add("detected");
+        verdictEl.textContent = "🤔 KISMİ UYUMSUZLUK / NÖTR İFADE";
+        detailEl.textContent = `Metin "${EMOTIONS[textEmo].label}" (%${textConf}) ile yüz/ifade "${EMOTIONS[faceEmo].label}" (%${state.confidence}) birebir örtüşmüyor; ifade gizlenmiş veya nötr kalmış olabilir.`;
       } else {
         resultBox.classList.add("honest");
         verdictEl.textContent = "✅ TUTARLI GÖRÜNÜYOR";
-        detailEl.textContent = `Keras Metin Ağı (${EMOTIONS[textEmo].label}, %${textConf}) ile yüz ifadesi (${EMOTIONS[faceEmo].label}) uyumlu.`;
+        detailEl.textContent = `Metin Ağı (${EMOTIONS[textEmo].label}, %${textConf}) ile yüz/ifade (${EMOTIONS[faceEmo].label}, %${state.confidence}) uyumlu.`;
       }
 
-      const shortNote = buildShortNote(textEmo, faceEmo, mismatch);
-      const stateSummary = mismatch
-        ? `Tutarsızlık (Metin: ${EMOTIONS[textEmo].label}, Yüz: ${EMOTIONS[faceEmo].label})`
-        : `Tutarlı (${EMOTIONS[faceEmo].label} • %${state.confidence})`;
+      const shortNote = textApiError
+        ? `Hata: ${textApiError}`
+        : buildShortNote(textEmo, faceEmo, mismatch);
+
+      const stateSummary = textApiError
+        ? `Hata (${EMOTIONS[faceEmo].label})`
+        : isDirectConflict
+          ? `Tutarsız (Metin: ${EMOTIONS[textEmo].label}, Yüz: ${EMOTIONS[faceEmo].label})`
+          : isNeutralMask
+            ? `Kısmi Uyumsuz (Metin: ${EMOTIONS[textEmo].label}, Yüz: ${EMOTIONS[faceEmo].label})`
+            : `Tutarlı (${EMOTIONS[faceEmo].label} • %${state.confidence})`;
 
       lieHistory.unshift({
         sentence,
@@ -703,46 +781,107 @@
       renderLieCards();
     });
 
-    // Oyunculuk Yarışması
-    const gamePool = ["happy", "angry", "sad", "surprised"];
+    // Oyunculuk Yarışması (3 duygu, her biri 30 saniye)
     const gameInfoEl = document.getElementById("game-info");
-    const captureBtn = document.getElementById("capture-target-btn");
+    const startGameBtn = document.getElementById("start-game-btn");
+    const stopGameBtn = document.getElementById("stop-game-btn");
 
-    function updateGameInfo(extra = "") {
-      gameInfoEl.innerHTML = `Hedef: <strong>${EMOTIONS[state.target].label}</strong> • Tur: <strong>${state.round}/${state.maxRounds}</strong> • Puan: <strong>${state.score}</strong>${extra ? `<br><span style="color:var(--accent);">${extra}</span>` : ""}`;
+    function pickThreeTargets() {
+      const copy = [...GAME_POOL];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy.slice(0, 3);
     }
 
-    document.getElementById("start-game-btn").addEventListener("click", () => {
+    function clearGameTimers() {
+      if (state.countdownTimer) {
+        clearInterval(state.countdownTimer);
+        state.countdownTimer = null;
+      }
+    }
+
+    function updateGameInfo(extra = "") {
+      const targetKey = state.targets[state.roundIndex];
+      const targetLabel = targetKey ? EMOTIONS[targetKey].label : "—";
+      const displayNum = state.gameActive ? state.roundIndex + 1 : 0;
+      gameInfoEl.innerHTML = `Hedef: <strong>${targetLabel}</strong> • Duygu: <strong>${displayNum}/3</strong> • Süre: <span class="timer-pill">${state.timeLeft}s</span> • Puan: <strong>${state.score}</strong>${extra ? `<br><span style="color:var(--accent);">${extra}</span>` : ""}`;
+    }
+
+    function finishGame(reasonMsg = "") {
+      clearGameTimers();
+      state.gameActive = false;
+      startGameBtn.disabled = false;
+      stopGameBtn.disabled = true;
+      updateGameInfo(`${reasonMsg} Yarışma bitti! Toplam Puan: ${state.score}`);
+      document.getElementById("closing-reflection-card").style.display = "block";
+    }
+
+    function advanceGameRound(noteText) {
+      clearGameTimers();
+      if (state.roundIndex + 1 >= 3) {
+        finishGame(noteText ? noteText + " " : "");
+        return;
+      }
+      state.roundIndex += 1;
+      state.timeLeft = ROUND_SECONDS;
+      updateGameInfo(noteText);
+      startRoundCountdown();
+    }
+
+    function handleTargetMatched() {
+      if (!state.gameActive) return;
+      const bonus = Math.max(20, state.timeLeft * 3);
+      const earned = 100 + bonus;
+      state.score += earned;
+      const matchedLabel = EMOTIONS[state.targets[state.roundIndex]].label;
+      advanceGameRound(`${matchedLabel} yakalandı (+${earned} puan), sıradaki duyguya geçildi!`);
+    }
+
+    function startRoundCountdown() {
+      clearGameTimers();
+      state.countdownTimer = setInterval(() => {
+        if (!state.gameActive) {
+          clearGameTimers();
+          return;
+        }
+        state.timeLeft -= 1;
+        if (state.timeLeft <= 0) {
+          const missedLabel = EMOTIONS[state.targets[state.roundIndex]].label;
+          advanceGameRound(`${missedLabel} için 30 saniye doldu, sıradaki duyguya geçildi.`);
+        } else {
+          updateGameInfo();
+        }
+      }, 1000);
+    }
+
+    startGameBtn.addEventListener("click", async () => {
       state.gameActive = true;
-      state.round = 1;
+      state.roundIndex = 0;
+      state.targets = pickThreeTargets();
+      state.timeLeft = ROUND_SECONDS;
       state.score = 0;
-      state.target = gamePool[Math.floor(Math.random() * gamePool.length)];
-      captureBtn.disabled = false;
-      updateGameInfo("İfadenizi hazırlayın ve 'Hedefi Yakala' butonuna basın.");
+      startGameBtn.disabled = true;
+      stopGameBtn.disabled = false;
+
+      if (!state.stream && uploadedImgEl.style.display !== "block") {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+          state.stream = stream;
+          videoEl.srcObject = stream;
+          videoEl.style.display = "block";
+          placeholderEl.style.display = "none";
+          startAutoScan();
+        } catch (_) {}
+      }
+
+      updateGameInfo("Kamera/ifade açık; hedef duyguyu yapın veya 30 saniye bekleyin.");
+      startRoundCountdown();
     });
 
-    captureBtn.addEventListener("click", async () => {
-      if (!state.gameActive) return;
-      await runDeepFaceAnalysis(true);
-
-      let msg = "";
-      if (state.emotion === state.target) {
-        state.score += 100;
-        msg = "Harika! Hedef duyguyu yakaladın (+100 puan).";
-      } else {
-        msg = `Yakalanan: ${EMOTIONS[state.emotion].label} — hedefle eşleşmedi.`;
-      }
-
-      if (state.round >= state.maxRounds) {
-        state.gameActive = false;
-        captureBtn.disabled = true;
-        updateGameInfo(`${msg} Maraton bitti! Toplam Puan: ${state.score}`);
-        document.getElementById("closing-reflection-card").style.display = "block";
-      } else {
-        state.round += 1;
-        state.target = gamePool[Math.floor(Math.random() * gamePool.length)];
-        updateGameInfo(msg);
-      }
+    stopGameBtn.addEventListener("click", () => {
+      finishGame("Yarışma sonlandırıldı.");
     });
 
     // Model metriklerini yükle
