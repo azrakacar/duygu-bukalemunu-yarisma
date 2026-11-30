@@ -62,6 +62,32 @@ def _load_vectorizer(vec_path: str) -> TfidfVectorizer:
     return vec
 
 
+def _build_fallback_model(input_dim: int, num_classes: int) -> tf.keras.Model:
+    model = tf.keras.Sequential([
+        tf.keras.layers.Input(shape=(input_dim,)),
+        tf.keras.layers.Dense(64, activation="relu"),
+        tf.keras.layers.Dropout(0.3),
+        tf.keras.layers.Dense(32, activation="relu"),
+        tf.keras.layers.Dense(num_classes, activation="softmax"),
+    ])
+    return model
+
+
+def _load_text_model_safely(model_path: str, input_dim: int) -> tf.keras.Model:
+    try:
+        return tf.keras.models.load_model(model_path, compile=False, safe_mode=False)
+    except TypeError:
+        return tf.keras.models.load_model(model_path, compile=False)
+    except Exception:
+        fallback = _build_fallback_model(input_dim=input_dim, num_classes=len(LABELS))
+        try:
+            fallback.load_weights(model_path)
+            return fallback
+        except Exception:
+            build_and_train(ARTIFACTS_DIR)
+            return tf.keras.models.load_model(model_path, compile=False)
+
+
 def ensure_text_model_loaded():
     global _TEXT_MODEL, _VECTORIZER, _METRICS_CACHE
 
@@ -72,11 +98,12 @@ def ensure_text_model_loaded():
     ):
         build_and_train(ARTIFACTS_DIR)
 
-    if _TEXT_MODEL is None:
-        _TEXT_MODEL = tf.keras.models.load_model(MODEL_PATH)
-
     if _VECTORIZER is None:
         _VECTORIZER = _load_vectorizer(VEC_PATH)
+
+    if _TEXT_MODEL is None:
+        input_dim = len(_VECTORIZER.vocabulary_)
+        _TEXT_MODEL = _load_text_model_safely(MODEL_PATH, input_dim=input_dim)
 
     if _METRICS_CACHE is None:
         with open(METRICS_PATH, "r", encoding="utf-8") as f:

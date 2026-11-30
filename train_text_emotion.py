@@ -85,6 +85,20 @@ SAMPLE_DATA = [
 ]
 
 
+def _to_json_safe(obj):
+    if isinstance(obj, dict):
+        return {str(k): _to_json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_to_json_safe(x) for x in obj]
+    if isinstance(obj, np.integer):
+        return int(obj)
+    if isinstance(obj, np.floating):
+        return float(obj)
+    if isinstance(obj, np.ndarray):
+        return _to_json_safe(obj.tolist())
+    return obj
+
+
 def clean_text(text: str) -> str:
     text = text.lower().strip()
     text = re.sub(r"[^\wçğıöşü\s]", " ", text, flags=re.UNICODE)
@@ -175,32 +189,29 @@ def build_and_train(output_dir: str = "model_artifacts"):
 
     model.save(model_path)
 
+    vocab_data = {
+        "vocabulary_": {str(k): int(v) for k, v in vectorizer.vocabulary_.items()},
+        "idf_": [float(x) for x in vectorizer.idf_.tolist()],
+        "ngram_range": [int(x) for x in vectorizer.ngram_range],
+    }
     with open(vocab_path, "w", encoding="utf-8") as f:
-        json.dump(
-            {
-                "vocabulary_": vectorizer.vocabulary_,
-                "idf_": vectorizer.idf_.tolist(),
-                "ngram_range": list(vectorizer.ngram_range),
-            },
-            f,
-            ensure_ascii=False,
-        )
+        json.dump(vocab_data, f, ensure_ascii=False)
 
     metrics_payload = {
         "ok": True,
         "model_name": "TF-IDF + Keras Dense NN (Metin Duygu Ağı)",
-        "dataset_source": source_name,
-        "total_samples": len(dataset),
+        "dataset_source": str(source_name),
+        "total_samples": int(len(dataset)),
         "train_samples": int(len(x_train)),
         "test_samples": int(len(x_test)),
         "epochs": 35,
-        "test_accuracy": round(acc * 100, 2),
-        "test_macro_f1": round(macro_f1 * 100, 2),
-        "final_train_acc": round(float(history.history["accuracy"][-1]) * 100, 2),
-        "final_val_acc": round(float(history.history["val_accuracy"][-1]) * 100, 2),
-        "labels": LABELS,
-        "confusion_matrix": cm,
-        "classification_report": report,
+        "test_accuracy": float(round(acc * 100, 2)),
+        "test_macro_f1": float(round(macro_f1 * 100, 2)),
+        "final_train_acc": float(round(float(history.history["accuracy"][-1]) * 100, 2)),
+        "final_val_acc": float(round(float(history.history["val_accuracy"][-1]) * 100, 2)),
+        "labels": list(LABELS),
+        "confusion_matrix": [[int(cell) for cell in row] for row in cm],
+        "classification_report": _to_json_safe(report),
     }
 
     with open(metrics_path, "w", encoding="utf-8") as f:
@@ -214,4 +225,4 @@ def build_and_train(output_dir: str = "model_artifacts"):
 
 
 if __name__ == "__main__":
-    build_and_train()
+    build_and_train("model_artifacts")
