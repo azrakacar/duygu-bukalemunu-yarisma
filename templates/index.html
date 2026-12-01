@@ -31,7 +31,18 @@
       transition: background 0.5s ease;
     }
 
+    #bg-particles-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+      pointer-events: none;
+    }
+
     .container {
+      position: relative;
+      z-index: 1;
       max-width: 1180px;
       margin: 0 auto;
       padding: 24px 18px 48px;
@@ -180,7 +191,7 @@
       display: flex;
       flex-direction: column;
       gap: 9px;
-      margin-bottom: 16px;
+      margin-bottom: 14px;
     }
 
     .bar-row {
@@ -203,6 +214,30 @@
       width: 0%;
       background: var(--accent);
       transition: width 0.35s ease;
+    }
+
+    .visual-wave-wrap {
+      margin-bottom: 16px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(0, 0, 0, 0.22);
+      border: 1px solid var(--border);
+    }
+
+    .visual-wave-label {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    #visual-wave-canvas {
+      display: block;
+      width: 100%;
+      height: 56px;
+      border-radius: 8px;
+      background: rgba(6, 11, 20, 0.55);
     }
 
     .mode-panel {
@@ -281,6 +316,8 @@
   </style>
 </head>
 <body>
+  <canvas id="bg-particles-canvas"></canvas>
+
   <div class="container">
     <header>
       <div>
@@ -338,10 +375,19 @@
 
         <div id="bars" class="bars"></div>
 
+        <!-- Saf Görsel Dalga Diyagramı -->
+        <div class="visual-wave-wrap">
+          <div class="visual-wave-label">
+            <span>Görsel Dalga Diyagramı</span>
+            <span id="wave-emotion-tag">Nötr</span>
+          </div>
+          <canvas id="visual-wave-canvas" width="520" height="56"></canvas>
+        </div>
+
         <!-- Mod 1: Canlı Ayna -->
         <div id="panel-chameleon" class="mode-panel active">
           <p style="margin:0; font-size:0.88rem; color:var(--muted); line-height:1.5;">
-            Kamera açıldığında duygu durumunuz belirli aralıklarla otomatik takip edilir; renk paleti ve ses tepkisi ifadeye göre değişir. İsterseniz görsel yükleyebilir veya demo butonlarını kullanabilirsiniz.
+            Kamera açıldığında duygu durumunuz belirli aralıklarla otomatik takip edilir; renk paleti, arka plan noktaları, dalga diyagramı ve ses tepkisi ifadeye göre değişir. İsterseniz görsel yükleyebilir veya demo butonlarını kullanabilirsiniz.
           </p>
         </div>
 
@@ -375,6 +421,12 @@
 
         <!-- Mod 3: Oyunculuk Yarışması -->
         <div id="panel-game" class="mode-panel">
+          <div style="margin-bottom:10px;">
+            <label for="player-name-input" style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:5px;">
+              Yarışmacı Adı:
+            </label>
+            <input type="text" id="player-name-input" placeholder="Adını yaz " maxlength="24" />
+          </div>
           <p style="margin:0 0 10px; font-size:0.86rem; color:var(--muted); line-height:1.45;">
             3 farklı hedef duygu için her turda <strong>30 saniye</strong> süreniz var. Hedefi yakaladığınızda veya süre dolduğunda otomatik olarak sıradaki duyguya geçilir.
           </p>
@@ -383,7 +435,7 @@
             <button type="button" id="stop-game-btn" class="btn secondary" disabled>Bitir</button>
           </div>
           <div id="game-info" style="font-size:0.88rem; line-height:1.55;">
-            Hedef: <strong>—</strong> • Duygu: <strong>0/3</strong> • Süre: <span class="timer-pill">30s</span> • Puan: <strong>0</strong>
+            Oyuncu: <strong>Oyuncu</strong> • Hedef: <strong>—</strong> • Duygu: <strong>0/3</strong> • Süre: <span class="timer-pill">30s</span> • Puan: <strong>0</strong>
           </div>
         </div>
 
@@ -423,6 +475,7 @@
     const AUTO_SCAN_MS = 3500;
 
     const state = {
+      playerName: "Oyuncu",
       emotion: "neutral",
       confidence: 60,
       scores: { happy: 10, angry: 10, sad: 10, surprised: 10, neutral: 60 },
@@ -444,6 +497,12 @@
     const placeholderEl = document.getElementById("stage-placeholder");
     const canvasEl = document.getElementById("canvas");
     const statusEl = document.getElementById("status-line");
+    const playerNameInput = document.getElementById("player-name-input");
+
+    function getPlayerName() {
+      const val = (playerNameInput?.value || "").trim();
+      return val || "Oyuncu";
+    }
 
     function setStatus(msg) {
       statusEl.textContent = msg;
@@ -495,6 +554,9 @@
 
       document.getElementById("current-emotion-label").textContent = cfg.label;
       document.getElementById("current-confidence").textContent = `%${confidence}`;
+      const waveTag = document.getElementById("wave-emotion-tag");
+      if (waveTag) waveTag.textContent = cfg.label;
+
       renderBars(scores);
 
       if (playSound) playTone(cfg.freq);
@@ -503,6 +565,128 @@
         handleTargetMatched();
       }
     }
+
+    // Mutlu olunca birbirine ve merkeze yaklaşan arka plan noktaları
+    (() => {
+      const bgCanvas = document.getElementById("bg-particles-canvas");
+      if (!bgCanvas) return;
+      const ctx = bgCanvas.getContext("2d");
+      let w = (bgCanvas.width = window.innerWidth);
+      let h = (bgCanvas.height = window.innerHeight);
+
+      window.addEventListener("resize", () => {
+        w = bgCanvas.width = window.innerWidth;
+        h = bgCanvas.height = window.innerHeight;
+      });
+
+      const dots = Array.from({ length: 65 }, () => ({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        vx: (Math.random() - 0.5) * 1.1,
+        vy: (Math.random() - 0.5) * 1.1,
+        r: 2 + Math.random() * 2.4
+      }));
+
+      function stepDots() {
+        ctx.clearRect(0, 0, w, h);
+        const isHappy = state.emotion === "happy";
+        const cx = w * 0.5;
+        const cy = h * 0.5;
+
+        for (let i = 0; i < dots.length; i++) {
+          const d = dots[i];
+          if (isHappy) {
+            d.vx += (cx - d.x) * 0.00035;
+            d.vy += (cy - d.y) * 0.00035;
+
+            for (let j = i + 1; j < dots.length; j++) {
+              const other = dots[j];
+              const dx = other.x - d.x;
+              const dy = other.y - d.y;
+              const dist = Math.hypot(dx, dy) || 1;
+              if (dist < 145) {
+                d.vx += (dx / dist) * 0.016;
+                d.vy += (dy / dist) * 0.016;
+              }
+            }
+            d.vx *= 0.96;
+            d.vy *= 0.96;
+          } else {
+            d.vx += (Math.random() - 0.5) * 0.035;
+            d.vy += (Math.random() - 0.5) * 0.035;
+            d.vx *= 0.99;
+            d.vy *= 0.99;
+          }
+
+          d.x += d.vx;
+          d.y += d.vy;
+
+          if (d.x < 0) d.x = w;
+          if (d.x > w) d.x = 0;
+          if (d.y < 0) d.y = h;
+          if (d.y > h) d.y = 0;
+
+          ctx.beginPath();
+          ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+          ctx.fillStyle = isHappy
+            ? "rgba(250, 204, 21, 0.72)"
+            : "rgba(148, 163, 184, 0.35)";
+          ctx.fill();
+        }
+
+        requestAnimationFrame(stepDots);
+      }
+
+      stepDots();
+    })();
+
+    // Ses algılamasız saf görsel dalga diyagramı
+    (() => {
+      const waveCanvas = document.getElementById("visual-wave-canvas");
+      if (!waveCanvas) return;
+      const ctx = waveCanvas.getContext("2d");
+
+      const presets = {
+        happy: { amp: 15, speed: 0.10, freq: 0.032, c1: "#facc15", c2: "#fb923c" },
+        angry: { amp: 19, speed: 0.15, freq: 0.050, c1: "#f87171", c2: "#fb923c" },
+        sad: { amp: 7, speed: 0.04, freq: 0.018, c1: "#60a5fa", c2: "#38bdf8" },
+        surprised: { amp: 17, speed: 0.13, freq: 0.042, c1: "#e879f9", c2: "#38bdf8" },
+        neutral: { amp: 6, speed: 0.06, freq: 0.024, c1: "#38bdf8", c2: "#818cf8" }
+      };
+
+      let phase = 0;
+
+      function drawWave() {
+        const w = waveCanvas.width;
+        const h = waveCanvas.height;
+        ctx.clearRect(0, 0, w, h);
+
+        const cfg = presets[state.emotion] || presets.neutral;
+        phase += cfg.speed;
+
+        const waves = [
+          { color: cfg.c1, freq: cfg.freq, shift: 0, width: 2.2 },
+          { color: cfg.c2, freq: cfg.freq * 1.35, shift: 1.5, width: 1.6 }
+        ];
+
+        for (const item of waves) {
+          ctx.beginPath();
+          for (let x = 0; x <= w; x += 4) {
+            const env = Math.sin((x / w) * Math.PI);
+            const y = h / 2 + Math.sin(x * item.freq + phase + item.shift) * cfg.amp * env;
+            if (x === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = item.color;
+          ctx.lineWidth = item.width;
+          ctx.stroke();
+        }
+
+        requestAnimationFrame(drawWave);
+      }
+
+      drawWave();
+    })();
 
     applyEmotion("neutral", 60, state.scores, false);
 
@@ -806,15 +990,22 @@
       const targetKey = state.targets[state.roundIndex];
       const targetLabel = targetKey ? EMOTIONS[targetKey].label : "—";
       const displayNum = state.gameActive ? state.roundIndex + 1 : 0;
-      gameInfoEl.innerHTML = `Hedef: <strong>${targetLabel}</strong> • Duygu: <strong>${displayNum}/3</strong> • Süre: <span class="timer-pill">${state.timeLeft}s</span> • Puan: <strong>${state.score}</strong>${extra ? `<br><span style="color:var(--accent);">${extra}</span>` : ""}`;
+      const pName = escapeHtml(state.playerName || getPlayerName());
+      gameInfoEl.innerHTML = `Oyuncu: <strong>${pName}</strong> • Hedef: <strong>${targetLabel}</strong> • Duygu: <strong>${displayNum}/3</strong> • Süre: <span class="timer-pill">${state.timeLeft}s</span> • Puan: <strong>${state.score}</strong>${extra ? `<br><span style="color:var(--accent);">${extra}</span>` : ""}`;
     }
+
+    playerNameInput?.addEventListener("input", () => {
+      state.playerName = getPlayerName();
+      updateGameInfo();
+    });
 
     function finishGame(reasonMsg = "") {
       clearGameTimers();
       state.gameActive = false;
       startGameBtn.disabled = false;
       stopGameBtn.disabled = true;
-      updateGameInfo(`${reasonMsg} Yarışma bitti! Toplam Puan: ${state.score}`);
+      const pName = state.playerName || getPlayerName();
+      updateGameInfo(`${reasonMsg} ${pName} için yarışma bitti! Toplam Puan: ${state.score}`);
       document.getElementById("closing-reflection-card").style.display = "block";
     }
 
@@ -857,6 +1048,7 @@
     }
 
     startGameBtn.addEventListener("click", async () => {
+      state.playerName = getPlayerName();
       state.gameActive = true;
       state.roundIndex = 0;
       state.targets = pickThreeTargets();
@@ -876,7 +1068,7 @@
         } catch (_) {}
       }
 
-      updateGameInfo("Kamera/ifade açık; hedef duyguyu yapın veya 30 saniye bekleyin.");
+      updateGameInfo(`${state.playerName} için maraton başladı; hedef duyguyu yapın veya 30 saniye bekleyin.`);
       startRoundCountdown();
     });
 
